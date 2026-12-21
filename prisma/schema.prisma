@@ -1,0 +1,39 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Descuento {
+  id            String    @id @default(uuid())
+  cedulaHash    String    @unique // HMAC de la cédula, para buscar y evitar duplicados
+  cedulaCifrada String // AES-256-GCM de la cédula, solo el panel admin la descifra
+  marca         String
+  porcentaje    Int
+  condicion     String?
+  creadoEn      DateTime  @default(now())
+  venceEn       DateTime
+  canjeadoEn    DateTime?
+  intentosClave Int       @default(0)
+
+  @@index([venceEn])
+}
+
+model Marca {
+  id         String   @id @default(uuid())
+  nombre     String   @unique
+  porcentaje Int
+  condicion  String?
+  activa     Boolean  @default(true)
+  creadoEn   DateTime @default(now())
+}
+
+// Una sola fila (id = 1): controla el bloqueo por intentos fallidos del panel admin.
+model AdminAcceso {
+  id             Int       @id
+  intentos       Int       @default(0)
+  bloqueadoHasta DateTime?
+}
