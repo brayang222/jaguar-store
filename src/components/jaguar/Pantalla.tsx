@@ -1,10 +1,8 @@
-/** Lienzo de una pantalla: diseñado a 390×844, crece hasta 430 de ancho y al alto del celular. */
+/** Lienzo de una pantalla: diseñado a 390×844. En celulares más bajos se escala para caber (ver .lienzo). */
 export function Pantalla({ children, className = "" }: { children: React.ReactNode; className?: string }) {
   return (
-    <div
-      className={`relative mx-auto min-h-[max(844px,100dvh)] w-full max-w-[430px] overflow-hidden bg-[#0A0A0A] ${className}`}
-    >
-      {children}
+    <div className="lienzo mx-auto w-full overflow-hidden">
+      <div className={`lienzo-interior relative overflow-hidden bg-[#0A0A0A] ${className}`}>{children}</div>
     </div>
   );
 }

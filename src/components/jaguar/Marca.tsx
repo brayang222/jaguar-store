@@ -30,7 +30,7 @@ export function Rayos({ color, left, top }: { color: string; left: number; top: 
     <div
       className="rayos absolute"
       style={{
-        left,
+        left: `calc(50% + ${left - 195}px)`, // left está medido sobre el lienzo de 390
         top,
         width: 1120,
         height: 1120,

@@ -11,6 +11,17 @@ html {
 
 /* Diseño "Jaguar, descuento sorpresa - Móvil". Todo lo animado se apaga con reducir movimiento. */
 @layer components {
+  /* --escala la calcula el script de layout.tsx (alto visible / 844). En CSS puro Safari la evalúa mal. */
+  .lienzo {
+    height: max(844px * var(--escala, 1), 100dvh);
+    max-width: 430px;
+  }
+  .lienzo-interior {
+    width: calc(100% / var(--escala, 1));
+    height: calc(100% / var(--escala, 1));
+    transform: scale(var(--escala, 1));
+    transform-origin: 0 0;
+  }
   .boton {
     display: flex;
     align-items: center;

@@ -13,7 +13,15 @@ export type EstadoAdmin = { error?: string };
 
 export async function entrar(_: EstadoAdmin, datos: FormData): Promise<EstadoAdmin> {
   const clave = String(datos.get("clave") ?? "");
-  const pin = adminPin();
+  let pin: string;
+  try {
+    pin = adminPin();
+  } catch (e) {
+    // ADMIN_PIN missing, too short or equal to STORE_PIN: explain it instead of crashing the whole page.
+    // The exact cause goes to the server log only.
+    console.error(e);
+    return { error: "El panel no está bien configurado en el servidor: revisa la clave de administrador." };
+  }
   const ahora = new Date();
 
   await db().adminAcceso.upsert({ where: { id: 1 }, create: { id: 1 }, update: {} });

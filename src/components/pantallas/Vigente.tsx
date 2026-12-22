@@ -74,7 +74,7 @@ function Ver({ marca, porcentaje, condicion, vence, venceEn, pasados, canjear }:
       <svg
         viewBox="0 0 390 640"
         preserveAspectRatio="none"
-        className="absolute top-0 left-0 h-[640px] w-full"
+        className="absolute top-0 left-1/2 h-[640px] w-[390px] -translate-x-1/2"
         role="img"
         aria-label={`Van ${pasados} de 7 días: el sol baja hacia la serranía`}
       >
