@@ -4,6 +4,7 @@ import { Filtros } from "@/components/admin/Filtros";
 import { Listado } from "@/components/admin/Listado";
 import { LoginAdmin } from "@/components/admin/LoginAdmin";
 import { Paginacion } from "@/components/admin/Paginacion";
+import { QrTienda } from "@/components/admin/QrTienda";
 import { Resumen } from "@/components/admin/Resumen";
 import { esEstado, ORDEN_ESTADOS, type EstadoDescuento, type FilaAdmin } from "@/components/admin/tipos";
 import { TIENDA } from "@/config/tienda";
@@ -141,6 +142,7 @@ export default async function Admin({ searchParams }: PageProps<"/admin">) {
         hasta={(pagina - 1) * POR_PAGINA + filas.length}
         enlace={(p) => url({ pagina: String(p) })}
       />
+      <QrTienda />
     </>
   );
 }
