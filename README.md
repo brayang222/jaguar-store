@@ -21,7 +21,7 @@ Lista las cédulas registradas con su descuento y estado, con filtros (cédula, 
 2. Agrega en Netlify las variables de `.env.example` (DIRECT_URL no es necesaria allí; sí `CEDULA_ENC_KEY` y `ADMIN_PIN`).
 3. La tabla se crea desde tu equipo con `npm run db:deploy`.
 4. Verifica en Netlify que aparezca la función programada `limpiar`.
-5. Con la dirección final: `npm run qr -- https://...`
+5. Con la dirección final: `npm run qr -- https://.../qr` (o descárgalo desde el panel admin)
 
 ## Antes de publicar
 - [ ] Confirmar con el cliente la lista de `src/config/marcas.ts`

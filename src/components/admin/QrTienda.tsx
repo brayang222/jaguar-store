@@ -6,7 +6,7 @@ export function QrTienda() {
       {/* eslint-disable-next-line @next/next/no-img-element -- served by our own protected route, not optimizable */}
       <img
         src="/admin/qr?formato=svg"
-        alt={`Código QR que abre ${TIENDA.url}`}
+        alt={`Código QR que abre ${TIENDA.urlQr}`}
         width={160}
         height={160}
         className="size-40 shrink-0 self-center rounded-xl bg-white"
@@ -14,7 +14,7 @@ export function QrTienda() {
       <div className="flex flex-col gap-3">
         <h2 className="font-display text-xl">QR de la tienda</h2>
         <p className="text-[#B5B5B5]">
-          Abre <span className="font-semibold text-white">{TIENDA.url.replace("https://", "")}</span>. Imprímelo y
+          Abre <span className="font-semibold text-white">{TIENDA.urlQr.replace("https://", "")}</span>. Imprímelo y
           ponlo en la caja.
         </p>
         <div className="flex flex-wrap gap-3">

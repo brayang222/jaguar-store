@@ -64,7 +64,7 @@ export function Vencido({ marca, porcentaje, vence }: Base & { vence: string }) 
         </p>
         <p className="m-0 text-[17px] leading-[1.35] text-[#D0D0D0]">Este se acabó, pero otro puede tocarte mejor.</p>
         <div className="mt-2">
-          <Link href="/" className="boton toque bg-[#E4202B] text-white">
+          <Link href="/qr" className="boton toque bg-[#E4202B] text-white">
             Probar otra vez
           </Link>
         </div>

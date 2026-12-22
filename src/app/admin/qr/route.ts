@@ -19,7 +19,7 @@ export async function GET(request: NextRequest) {
   }
 
   const cuerpo = png
-    ? new Uint8Array(await QRCode.toBuffer(TIENDA.url, { ...OPCIONES, width: 2000 }))
-    : await QRCode.toString(TIENDA.url, { ...OPCIONES, type: "svg" });
+    ? new Uint8Array(await QRCode.toBuffer(TIENDA.urlQr, { ...OPCIONES, width: 2000 }))
+    : await QRCode.toString(TIENDA.urlQr, { ...OPCIONES, type: "svg" });
   return new Response(cuerpo, { headers: cabeceras });
 }
