@@ -132,7 +132,8 @@ export default async function Admin({ searchParams }: PageProps<"/admin">) {
         Descuentos registrados <span className="text-[#8A8A8A]">({total})</span>
       </h1>
       <Resumen conteos={conteos} activo={estado} enlaces={enlacesEstado} />
-      <Filtros valores={filtros} marcas={marcas} />
+      {/* Keyed by the URL filters so the search box and date chips follow any navigation (cards, back button). */}
+      <Filtros key={JSON.stringify(filtros)} valores={filtros} marcas={marcas} />
       <Listado filas={filas} />
       <Paginacion
         pagina={pagina}
