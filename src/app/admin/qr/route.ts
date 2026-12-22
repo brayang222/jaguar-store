@@ -1,25 +1,21 @@
-import QRCode from "qrcode";
 import type { NextRequest } from "next/server";
 import { TIENDA } from "@/config/tienda";
 import { esAdmin } from "@/lib/admin";
+import { esLogoQr, svgQr } from "@/lib/qr";
 
-const OPCIONES = { margin: 4, errorCorrectionLevel: "M" } as const;
-
+// Serves the QR as SVG; the panel turns it into PNG in the browser (no image library on the server).
 export async function GET(request: NextRequest) {
   if (!(await esAdmin())) return new Response("No autorizado", { status: 401 });
 
   const params = request.nextUrl.searchParams;
-  const png = params.get("formato") === "png";
+  const logo = params.get("logo");
+  const conLogo = esLogoQr(logo) ? logo : undefined;
   const cabeceras: Record<string, string> = {
-    "Content-Type": png ? "image/png" : "image/svg+xml",
+    "Content-Type": "image/svg+xml",
     "Cache-Control": "private, no-store",
   };
   if (params.has("descargar")) {
-    cabeceras["Content-Disposition"] = `attachment; filename="qr-jaguar.${png ? "png" : "svg"}"`;
+    cabeceras["Content-Disposition"] = `attachment; filename="qr-jaguar${conLogo ? `-${conLogo}` : ""}.svg"`;
   }
-
-  const cuerpo = png
-    ? new Uint8Array(await QRCode.toBuffer(TIENDA.urlQr, { ...OPCIONES, width: 2000 }))
-    : await QRCode.toString(TIENDA.urlQr, { ...OPCIONES, type: "svg" });
-  return new Response(cuerpo, { headers: cabeceras });
+  return new Response(svgQr(TIENDA.urlQr, conLogo), { headers: cabeceras });
 }
