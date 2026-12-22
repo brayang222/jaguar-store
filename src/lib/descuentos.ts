@@ -5,8 +5,8 @@ import { TIENDA } from "@/config/tienda";
 import { db } from "./db";
 import { cifrarCedula, hashCedula } from "./seguridad";
 
-/** Devuelve el id del descuento vigente de la cédula, o crea uno nuevo. */
-export async function obtenerOCrear(cedula: string): Promise<string> {
+/** Devuelve el descuento vigente de la cédula, o crea uno nuevo (`nuevo: true`). */
+export async function obtenerOCrear(cedula: string): Promise<{ id: string; nuevo: boolean }> {
   const cedulaHash = hashCedula(cedula);
   const ahora = new Date();
 
@@ -14,7 +14,7 @@ export async function obtenerOCrear(cedula: string): Promise<string> {
   await db().descuento.deleteMany({ where: { cedulaHash, venceEn: { lte: ahora } } });
 
   const vigente = await db().descuento.findUnique({ where: { cedulaHash } });
-  if (vigente) return vigente.id;
+  if (vigente) return { id: vigente.id, nuevo: false };
 
   const marcas = await db().marca.findMany({ where: { activa: true } });
   if (marcas.length === 0) throw new Error("No hay marcas activas");
@@ -30,11 +30,11 @@ export async function obtenerOCrear(cedula: string): Promise<string> {
         venceEn: new Date(ahora.getTime() + TIENDA.diasVigencia * 86_400_000),
       },
     });
-    return nuevo.id;
+    return { id: nuevo.id, nuevo: true };
   } catch (e) {
     // Dos escaneos al mismo tiempo: gana el primero.
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
-      return (await db().descuento.findUniqueOrThrow({ where: { cedulaHash } })).id;
+      return { id: (await db().descuento.findUniqueOrThrow({ where: { cedulaHash } })).id, nuevo: false };
     }
     throw e;
   }

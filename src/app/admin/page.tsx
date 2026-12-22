@@ -1,8 +1,12 @@
 import { connection } from "next/server";
-import { Link } from "next-view-transitions";
-import { salir } from "@/actions/admin";
-import { BotonCanje } from "@/components/admin/BotonCanje";
+import { Encabezado } from "@/components/admin/Encabezado";
+import { Filtros } from "@/components/admin/Filtros";
+import { Listado } from "@/components/admin/Listado";
 import { LoginAdmin } from "@/components/admin/LoginAdmin";
+import { Paginacion } from "@/components/admin/Paginacion";
+import { Resumen } from "@/components/admin/Resumen";
+import { esEstado, ORDEN_ESTADOS, type EstadoDescuento, type FilaAdmin } from "@/components/admin/tipos";
+import { TIENDA } from "@/config/tienda";
 import { Prisma } from "@/generated/prisma/client";
 import { esAdmin } from "@/lib/admin";
 import { db } from "@/lib/db";
@@ -10,12 +14,17 @@ import { descifrarCedula, hashCedula } from "@/lib/seguridad";
 
 const POR_PAGINA = 50;
 const fecha = new Intl.DateTimeFormat("es-CO", { timeZone: "America/Bogota", dateStyle: "medium", timeStyle: "short" });
-const ESTADOS = { vigente: "Vigentes", canjeado: "Canjeados", vencido: "Vencidos sin canjear" } as const;
 
 type Filtros = { q?: string; marca?: string; estado?: string; desde?: string; hasta?: string; pagina?: string };
 
-const dia = (d?: string, fin = false) =>
-  d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(`${d}T${fin ? "23:59:59.999" : "00:00:00"}-05:00`) : undefined;
+function dia(d?: string, fin = false): Date | undefined {
+  // Values like 2026-13-45 or 2026-02-30 pass the regex but are not real dates: ignore them instead of
+  // failing the query or silently rolling over to another day.
+  if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return undefined;
+  const utc = new Date(`${d}T00:00:00Z`);
+  if (Number.isNaN(utc.getTime()) || utc.toISOString().slice(0, 10) !== d) return undefined;
+  return new Date(`${d}T${fin ? "23:59:59.999" : "00:00:00"}-05:00`);
+}
 
 function descifrar(valor: string): string {
   try {
@@ -23,6 +32,30 @@ function descifrar(valor: string): string {
   } catch {
     return "(no se pudo descifrar)";
   }
+}
+
+/**
+ * Same rules as the store: a discount is blocked after too many wrong store keys, and only
+ * an active (not redeemed, not expired) discount can be blocked.
+ */
+function condicionEstado(estado: EstadoDescuento, ahora: Date): Prisma.DescuentoWhereInput {
+  const activo = { canjeadoEn: null, venceEn: { gt: ahora } };
+  switch (estado) {
+    case "vigente":
+      return { ...activo, intentosClave: { lt: TIENDA.maxIntentosClave } };
+    case "bloqueado":
+      return { ...activo, intentosClave: { gte: TIENDA.maxIntentosClave } };
+    case "canjeado":
+      return { canjeadoEn: { not: null } };
+    case "vencido":
+      return { canjeadoEn: null, venceEn: { lte: ahora } };
+  }
+}
+
+function estadoDe(d: { canjeadoEn: Date | null; venceEn: Date; intentosClave: number }, ahora: Date): EstadoDescuento {
+  if (d.canjeadoEn) return "canjeado";
+  if (d.venceEn <= ahora) return "vencido";
+  return d.intentosClave >= TIENDA.maxIntentosClave ? "bloqueado" : "vigente";
 }
 
 export default async function Admin({ searchParams }: PageProps<"/admin">) {
@@ -34,84 +67,80 @@ export default async function Admin({ searchParams }: PageProps<"/admin">) {
   ) as Filtros;
   const ahora = new Date();
   const cedula = (f.q ?? "").replace(/[.\s]/g, "");
+  const estado = esEstado(f.estado) ? f.estado : undefined;
 
-  const where: Prisma.DescuentoWhereInput = {
+  // Every filter except the state: the summary cards count each state inside it.
+  const base: Prisma.DescuentoWhereInput = {
     ...(cedula && { cedulaHash: hashCedula(cedula) }),
     ...(f.marca && { marca: f.marca }),
-    ...(f.estado === "canjeado" && { canjeadoEn: { not: null } }),
-    ...(f.estado === "vigente" && { canjeadoEn: null, venceEn: { gt: ahora } }),
-    ...(f.estado === "vencido" && { canjeadoEn: null, venceEn: { lte: ahora } }),
     ...((dia(f.desde) || dia(f.hasta, true)) && { creadoEn: { gte: dia(f.desde), lte: dia(f.hasta, true) } }),
   };
-  const pagina = Math.max(1, Number(f.pagina) || 1);
+  const where: Prisma.DescuentoWhereInput = estado ? { AND: [base, condicionEstado(estado, ahora)] } : base;
 
-  const [filas, total, marcas] = await Promise.all([
-    db().descuento.findMany({ where, orderBy: { creadoEn: "desc" }, skip: (pagina - 1) * POR_PAGINA, take: POR_PAGINA }),
-    db().descuento.count({ where }),
-    db().marca.findMany({ orderBy: { nombre: "asc" }, select: { nombre: true } }),
+  // Whole page numbers only (a hand-edited ?pagina= never breaks the query); clamped below once the total is known.
+  const pedida = /^\d{1,6}$/.test(f.pagina ?? "") ? Math.max(1, Number(f.pagina)) : 1;
+  const traerPagina = (p: number) =>
+    db().descuento.findMany({ where, orderBy: { creadoEn: "desc" }, skip: (p - 1) * POR_PAGINA, take: POR_PAGINA });
+
+  // One round trip of few queries: every new connection to Neon costs seconds once the pool has gone idle.
+  const [resumen, catalogo, usadas, primeros] = await Promise.all([
+    // Discounts are purged daily once expired, so the filtered set stays small: count states in memory,
+    // with the same rule that labels each row.
+    db().descuento.findMany({ where: base, select: { canjeadoEn: true, venceEn: true, intentosClave: true } }),
+    db().marca.findMany({ select: { nombre: true } }),
+    db().descuento.findMany({ distinct: ["marca"], select: { marca: true } }),
+    traerPagina(pedida),
   ]);
+  const conteos = Object.fromEntries(ORDEN_ESTADOS.map((e) => [e, 0])) as Record<EstadoDescuento, number>;
+  for (const d of resumen) conteos[estadoDe(d, ahora)]++;
+  const total = estado ? conteos[estado] : resumen.length;
+  // Include brands that only remain on old discounts (renamed or deleted from the catalog) so they can be filtered.
+  const marcas = [...new Set([...catalogo.map((m) => m.nombre), ...usadas.map((d) => d.marca)])].sort((a, b) =>
+    a.localeCompare(b, "es"),
+  );
+
   const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
-  const enlace = (p: number) => `/admin?${new URLSearchParams({ ...(Object.fromEntries(Object.entries(f).filter(([, v]) => v))), pagina: String(p) })}`;
-  const campo = "rounded-lg border border-zinc-600 bg-zinc-900 px-3 py-2 text-sm text-white";
+  const pagina = Math.min(pedida, paginas);
+  // Only a page past the end needs a second query.
+  const registros = pagina === pedida ? primeros : await traerPagina(pagina);
+  const filas: FilaAdmin[] = registros.map((d) => ({
+    id: d.id,
+    cedula: descifrar(d.cedulaCifrada),
+    marca: d.marca,
+    porcentaje: d.porcentaje,
+    condicion: d.condicion,
+    registrado: fecha.format(d.creadoEn),
+    vence: fecha.format(d.venceEn),
+    canjeadoEl: d.canjeadoEn && fecha.format(d.canjeadoEn),
+    estado: estadoDe(d, ahora),
+  }));
+
+  const filtros = { q: f.q, marca: f.marca, estado, desde: f.desde, hasta: f.hasta };
+  const url = (cambios: Partial<Filtros>) => {
+    const params = Object.entries({ ...filtros, ...cambios }).filter((e): e is [string, string] => !!e[1]);
+    return params.length ? `/admin?${new URLSearchParams(params)}` : "/admin";
+  };
+  const enlacesEstado = Object.fromEntries(
+    ORDEN_ESTADOS.map((e) => [e, url({ estado: estado === e ? undefined : e })]),
+  ) as Record<EstadoDescuento, string>;
 
   return (
     <>
-      <div className="mb-4 flex items-center justify-between">
-        <h1 className="text-xl font-bold">Descuentos registrados ({total})</h1>
-        <form action={salir}><button className="text-sm text-zinc-400 underline">Salir</button></form>
-      </div>
-
-      <form className="mb-4 flex flex-wrap items-end gap-3">
-        <input name="q" defaultValue={f.q} inputMode="numeric" placeholder="Cédula exacta" className={campo} />
-        <select name="marca" defaultValue={f.marca ?? ""} className={campo}>
-          <option value="">Todas las marcas</option>
-          {marcas.map((m) => <option key={m.nombre}>{m.nombre}</option>)}
-        </select>
-        <select name="estado" defaultValue={f.estado ?? ""} className={campo}>
-          <option value="">Todos los estados</option>
-          {Object.entries(ESTADOS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-        </select>
-        <label className="text-xs text-zinc-400">Desde<input type="date" name="desde" defaultValue={f.desde} className={`${campo} ml-2`} /></label>
-        <label className="text-xs text-zinc-400">Hasta<input type="date" name="hasta" defaultValue={f.hasta} className={`${campo} ml-2`} /></label>
-        <button className="rounded-lg bg-white px-4 py-2 text-sm font-semibold text-black">Filtrar</button>
-        <Link href="/admin" className="py-2 text-sm text-zinc-400 underline">Limpiar</Link>
-      </form>
-
-      <div className="overflow-x-auto rounded-2xl bg-white text-zinc-900">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-zinc-100 text-xs uppercase text-zinc-500">
-            <tr>
-              {["Cédula", "Marca", "Descuento", "Registrado", "Vence", "Estado", ""].map((h) => <th key={h} className="px-3 py-2">{h}</th>)}
-            </tr>
-          </thead>
-          <tbody>
-            {filas.map((d) => {
-              const canjeado = d.canjeadoEn !== null;
-              const vencido = !canjeado && d.venceEn <= ahora;
-              return (
-                <tr key={d.id} className="border-t border-zinc-200">
-                  <td className="px-3 py-2 font-mono">{descifrar(d.cedulaCifrada)}</td>
-                  <td className="px-3 py-2">{d.marca}</td>
-                  <td className="px-3 py-2"><strong>{d.porcentaje}%</strong>{d.condicion && <span className="block text-xs text-amber-700">{d.condicion}</span>}</td>
-                  <td className="px-3 py-2">{fecha.format(d.creadoEn)}</td>
-                  <td className="px-3 py-2">{fecha.format(d.venceEn)}</td>
-                  <td className="px-3 py-2">
-                    {canjeado ? <>Canjeado<span className="block text-xs text-zinc-500">{fecha.format(d.canjeadoEn!)}</span></> : vencido ? "Vencido" : "Vigente"}
-                  </td>
-                  <td className="px-3 py-2">{!canjeado && <BotonCanje id={d.id} />}</td>
-                </tr>
-              );
-            })}
-            {filas.length === 0 && <tr><td colSpan={7} className="px-3 py-8 text-center text-zinc-500">Sin resultados.</td></tr>}
-          </tbody>
-        </table>
-      </div>
-
-      <nav className="mt-4 flex items-center justify-center gap-4 text-sm">
-        {pagina > 1 && <Link href={enlace(pagina - 1)} className="underline">← Anterior</Link>}
-        <span className="text-zinc-400">Página {pagina} de {paginas}</span>
-        {pagina < paginas && <Link href={enlace(pagina + 1)} className="underline">Siguiente →</Link>}
-      </nav>
+      <Encabezado />
+      <h1 className="mb-4 font-display text-2xl sm:text-3xl">
+        Descuentos registrados <span className="text-[#8A8A8A]">({total})</span>
+      </h1>
+      <Resumen conteos={conteos} activo={estado} enlaces={enlacesEstado} />
+      <Filtros valores={filtros} marcas={marcas} />
+      <Listado filas={filas} />
+      <Paginacion
+        pagina={pagina}
+        paginas={paginas}
+        total={total}
+        desde={total === 0 ? 0 : (pagina - 1) * POR_PAGINA + 1}
+        hasta={(pagina - 1) * POR_PAGINA + filas.length}
+        enlace={(p) => url({ pagina: String(p) })}
+      />
     </>
   );
 }

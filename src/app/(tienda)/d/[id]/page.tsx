@@ -1,60 +1,33 @@
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
-import { Link } from "next-view-transitions";
-import { Canjear } from "@/components/Canjear";
+import { Bloqueado, Usado, Vencido } from "@/components/pantallas/Cerrados";
+import { Revelado } from "@/components/pantallas/Revelado";
+import { Vigente } from "@/components/pantallas/Vigente";
 import { TIENDA } from "@/config/tienda";
 import { db } from "@/lib/db";
+import { fechaLarga } from "@/lib/formato";
 
-const fecha = new Intl.DateTimeFormat("es-CO", {
-  timeZone: "America/Bogota",
-  dateStyle: "long",
-  timeStyle: "short",
-});
-
-export default async function Descuento({ params }: PageProps<"/d/[id]">) {
+export default async function Descuento({ params, searchParams }: PageProps<"/d/[id]">) {
   await connection(); // siempre consultar el estado actual
   const { id } = await params;
+  const { nuevo } = await searchParams;
   const d = await db().descuento.findUnique({ where: { id } });
   if (!d) notFound();
 
-  const usado = d.canjeadoEn !== null;
-  const vencido = !usado && d.venceEn <= new Date();
-  const bloqueado = !usado && !vencido && d.intentosClave >= TIENDA.maxIntentosClave;
+  const base = { marca: d.marca, porcentaje: d.porcentaje };
+  const ahora = new Date();
+  if (d.canjeadoEn) return <Usado {...base} canjeado={fechaLarga(d.canjeadoEn)} />;
+  if (d.venceEn <= ahora) return <Vencido {...base} vence={fechaLarga(d.venceEn)} />;
+  if (d.intentosClave >= TIENDA.maxIntentosClave) return <Bloqueado {...base} />;
 
-  return (
-    <div className="flex flex-col gap-4">
-      <p className="text-sm text-zinc-600">{usado || vencido ? "Tu descuento era" : "Te tocó"}</p>
-      <div className={usado || vencido ? "opacity-40" : ""}>
-        <p className="text-6xl font-black">{d.porcentaje}%</p>
-        <p className="text-2xl font-semibold">en {d.marca}</p>
-        {d.condicion && <p className="mt-1 font-medium text-amber-700">{d.condicion}</p>}
-      </div>
+  const datos = { ...base, id: d.id, condicion: d.condicion, vence: fechaLarga(d.venceEn) };
 
-      {usado ? (
-        <p className="rounded-xl bg-zinc-900 py-3 font-bold text-white">
-          USADO
-          <span className="block text-xs font-normal">{fecha.format(d.canjeadoEn!)}</span>
-        </p>
-      ) : vencido ? (
-        <>
-          <p className="rounded-xl bg-red-100 py-3 font-bold text-red-700">VENCIDO</p>
-          <Link href="/" className="text-sm underline">Participar de nuevo</Link>
-        </>
-      ) : (
-        <>
-          <p className="text-sm">
-            Válido hasta el <strong>{fecha.format(d.venceEn)}</strong>
-          </p>
-          <p className="text-xs text-zinc-500">
-            Solo en la tienda de {TIENDA.ciudad}. No acumulable con otras promociones.
-          </p>
-          {bloqueado ? (
-            <p className="text-sm text-red-600">Canje bloqueado por varios intentos fallidos.</p>
-          ) : (
-            <Canjear id={d.id} />
-          )}
-        </>
-      )}
-    </div>
-  );
+  // La ruleta solo se ve la primera vez; al volver a escanear se ve el descuento directo.
+  if (nuevo === "1") {
+    const marcas = await db().marca.findMany({ where: { activa: true }, select: { nombre: true }, orderBy: { creadoEn: "asc" } });
+    return <Revelado {...datos} marcas={marcas.map((m) => m.nombre)} />;
+  }
+
+  const pasados = Math.min(6, Math.max(0, Math.floor((ahora.getTime() - d.creadoEn.getTime()) / 86_400_000)));
+  return <Vigente {...datos} venceEn={d.venceEn.toISOString()} pasados={pasados} />;
 }

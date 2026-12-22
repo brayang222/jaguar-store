@@ -54,13 +54,17 @@ export async function salir(): Promise<void> {
   revalidatePath("/admin");
 }
 
-/** Marca un descuento como canjeado a mano. Las acciones son públicas: se valida la sesión aquí. */
+/**
+ * Marca un descuento como canjeado a mano. Las acciones son públicas: se valida la sesión aquí.
+ * Same rule as the store's redeem flow: an expired discount can no longer be redeemed.
+ */
 export async function marcarCanjeado(id: string): Promise<EstadoAdmin> {
   if (!(await esAdmin())) return { error: "Sesión vencida. Entra de nuevo." };
+  const ahora = new Date();
   const r = await db().descuento.updateMany({
-    where: { id, canjeadoEn: null },
-    data: { canjeadoEn: new Date(), intentosClave: 0 },
+    where: { id, canjeadoEn: null, venceEn: { gt: ahora } },
+    data: { canjeadoEn: ahora, intentosClave: 0 },
   });
   revalidatePath("/admin");
-  return r.count === 0 ? { error: "Ya estaba canjeado o ya no existe." } : {};
+  return r.count === 0 ? { error: "Ya estaba canjeado, venció o ya no existe." } : {};
 }

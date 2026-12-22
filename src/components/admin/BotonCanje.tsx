@@ -14,11 +14,15 @@ export function BotonCanje({ id }: { id: string }) {
           if (!confirm("¿Marcar este descuento como canjeado? No se puede deshacer desde aquí.")) return;
           iniciar(async () => setError((await marcarCanjeado(id)).error));
         }}
-        className="rounded-lg bg-emerald-700 px-3 py-1 text-xs font-semibold text-white disabled:opacity-50"
+        className="toque h-9 whitespace-nowrap rounded-lg bg-white px-3 text-xs font-bold text-black hover:bg-[#E5E5E5] disabled:opacity-50"
       >
-        {pendiente ? "…" : "Ya fue canjeada"}
+        {pendiente ? "Guardando…" : "Ya fue canjeada"}
       </button>
-      {error && <span role="alert" className="block text-xs text-red-600">{error}</span>}
+      {error && (
+        <span role="alert" className="mt-1 block text-xs text-[#FF7A1A]">
+          {error}
+        </span>
+      )}
     </>
   );
 }
